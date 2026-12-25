@@ -11,12 +11,14 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "p02_gesture_mouse"))
 
+import gesture_mouse  # noqa: E402
 from gesture_mouse import MARGIN_X, MARGIN_Y, Mouse, Region  # noqa: E402
 
 FRAME_W, FRAME_H = 1280, 720
@@ -60,7 +62,7 @@ def test_dry_run_mouse_records_intent_without_acting():
     mouse.release(held=0.1)
     assert not mouse.pressed
     assert "click" in mouse.log[-1]
-    assert "dry run" in mouse.log[-1]
+    assert "watch only" in mouse.log[-1]
 
 
 def test_long_hold_is_a_drag_not_a_click():
@@ -91,6 +93,48 @@ def test_disarming_releases_a_held_button():
     mouse.press()
     mouse.arm(False)
     assert not mouse.pressed
+
+
+def test_opening_a_pinch_into_a_scroll_releases_the_button(monkeypatch):
+    """Two fingers up right after a pinch must not leave the button held."""
+    made = []
+
+    class SpyMouse(Mouse):
+        def __init__(self, live=False):
+            super().__init__(live=False)
+            made.append(self)
+
+    class FakeHand:
+        pts = np.full((21, 2), 300.0)
+        palm_size = 100.0
+
+        def __init__(self, middle_up, pinch):
+            self.middle_up, self.gap = middle_up, pinch
+
+        def fingers_up(self):
+            return [False, True, self.middle_up, False, False]
+
+        def pinch(self, tip):
+            return self.gap if tip == gesture_mouse.INDEX_TIP else 1.0
+
+    hands = iter([FakeHand(False, 0.1), FakeHand(True, 1.0)])
+
+    class FakeTracker:
+        def __init__(self, **kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+        def process(self, frame): return [next(hands)]
+        def draw(self, *args): pass
+
+    monkeypatch.setattr(gesture_mouse, "Mouse", SpyMouse)
+    monkeypatch.setattr(gesture_mouse, "HandTracker", FakeTracker)
+    # main() disarms on exit, which would release the button and hide the bug.
+    monkeypatch.setattr(SpyMouse, "arm", lambda self, live: None)
+    # CI's headless OpenCV has no window functions.
+    monkeypatch.setattr(gesture_mouse.cv2, "destroyAllWindows", lambda: None)
+    gesture_mouse.main(["--camera", "-1", "--selftest", "2"])
+    assert not made[0].pressed
+    assert "click" in made[0].log[-1]
 
 
 def test_log_stays_short():

@@ -2,12 +2,14 @@
 
 # Project 2 — Gesture Mouse
 
-Drive the real mouse pointer with your index finger.
+Drive the real mouse pointer with your index finger. It starts watch-only:
+press Space in its window to take control, and lower your hand to let go.
 
     python p02_gesture_mouse/gesture_mouse.py          # safe: shows intent only
     python p02_gesture_mouse/gesture_mouse.py --live   # actually moves the mouse
 
 Hand vocabulary:
+
     index up ................. move the pointer
     pinch thumb + index ...... press and hold the left button
                                (quick pinch = click, hold and move = drag)
@@ -21,7 +23,10 @@ it moves fast, so the pointer neither jitters nor lags. And the middle
 rectangle of the camera view maps to the whole screen, so a small hand movement
 crosses the display and you never have to reach the edge of frame.
 
-Keys:  q / ESC quit  |  space arm or disarm  |  d debug overlay
+Keys:  q / ESC quit  |  space take control or let go  |  d debug overlay
+
+Keys only work while the app's window is in front. If you have clicked into
+another program, lower your hand to stop, then click the app's window.
 
 ## The interface
 

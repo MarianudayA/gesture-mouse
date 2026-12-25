@@ -1,11 +1,13 @@
 """Project 2 -- Gesture Mouse.
 
-Drive the real mouse pointer with your index finger.
+Drive the real mouse pointer with your index finger. It starts watch-only:
+press Space in its window to take control, and lower your hand to let go.
 
     python p02_gesture_mouse/gesture_mouse.py          # safe: shows intent only
     python p02_gesture_mouse/gesture_mouse.py --live   # actually moves the mouse
 
 Hand vocabulary:
+
     index up ................. move the pointer
     pinch thumb + index ...... press and hold the left button
                                (quick pinch = click, hold and move = drag)
@@ -19,7 +21,10 @@ it moves fast, so the pointer neither jitters nor lags. And the middle
 rectangle of the camera view maps to the whole screen, so a small hand movement
 crosses the display and you never have to reach the edge of frame.
 
-Keys:  q / ESC quit  |  space arm or disarm  |  d debug overlay
+Keys:  q / ESC quit  |  space take control or let go  |  d debug overlay
+
+Keys only work while the app's window is in front. If you have clicked into
+another program, lower your hand to stop, then click the app's window.
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from common.camera import CameraStream  # noqa: E402
 from common.filters import OneEuro, Schmitt  # noqa: E402
 from common.hands import INDEX_TIP, MIDDLE_TIP, HandTracker  # noqa: E402
-from common.hud import (AMBER, BLUE, FpsMeter, GREEN, GREY, RED, lines, panel, save_shot,  # noqa: E402
+from common.hud import (AMBER, BLUE, FpsMeter, GREEN, GREY, RED, WHITE, lines, panel, save_shot,  # noqa: E402
                         status_bar, text)
 
 # Fraction of the frame trimmed off each side to form the active region.
@@ -73,7 +78,7 @@ class Mouse:
         self.log: list[str] = []
 
     def _note(self, msg: str) -> None:
-        suffix = "" if self.live else "  (dry run)"
+        suffix = "" if self.live else "  (watch only)"
         self.log.append(f"{time.strftime('%H:%M:%S')}  {msg}{suffix}")
         del self.log[:-5]
 
@@ -177,10 +182,10 @@ def main(argv=None) -> int:
 
     help_text = [
         "index up ......... move",
-        "thumb+index ...... hold left",
+        "thumb+index ...... click, drag",
         "thumb+middle ..... right click",
         "index+middle ..... scroll",
-        "open palm ........ park",
+        "open palm ........ pause",
     ]
 
     with CameraStream(args.camera, args.width, args.height) as cam, \
@@ -225,6 +230,9 @@ def main(argv=None) -> int:
                     mode = PARKED
                 elif index_up and middle_up and not left_pinch:
                     mode = SCROLL
+                    # Opening a pinch can land straight here; without this the
+                    # button would stay held down.
+                    mouse.release(time.time() - press_started)
                     tip = (hand.pts[INDEX_TIP] + hand.pts[MIDDLE_TIP]) / 2
                     if scroll_anchor is None:
                         scroll_anchor = float(tip[1])
@@ -264,10 +272,18 @@ def main(argv=None) -> int:
             panel(frame, 0, 0, w, 54, alpha=0.45)
             armed = mouse.live
             text(frame, mode.upper(), (16, 36), 0.9, GREEN if armed else GREY, 2)
-            text(frame, "LIVE" if armed else "dry run - press space",
-                 (200, 36), 0.7, RED if armed else GREY)
+            text(frame, "LIVE - lower your hand to stop" if armed
+                 else "WATCH ONLY - press space to take control",
+                 (200, 36), 0.7, RED if armed else AMBER)
             if mouse.pressed:
                 text(frame, "BUTTON DOWN", (w - 220, 36), 0.7, BLUE)
+
+            if hand is None:
+                for i, (s, sc) in enumerate((
+                        ("raise a hand and point one finger up", 0.9),
+                        ("the box is your whole screen", 0.6))):
+                    tw = cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, sc, 1)[0][0]
+                    text(frame, s, ((w - tw) // 2, h // 2 + i * 36), sc, WHITE)
 
             if mode == SCROLL and scroll_anchor is not None:
                 cv2.line(frame, (int(w * 0.5), int(scroll_anchor)),
@@ -280,12 +296,12 @@ def main(argv=None) -> int:
                     f"palm px      {hand.palm_size:.0f}",
                 ], x=16, y=h - 150, scale=0.5, line_h=20, color=GREY)
 
-            lines(frame, help_text, x=w - 290, y=90, scale=0.5, line_h=20)
+            lines(frame, help_text, x=w - 265, y=90, scale=0.6, line_h=26)
             if mouse.log:
                 lines(frame, mouse.log, x=16, y=h - 60 - 20 * len(mouse.log),
                       scale=0.5, line_h=20, color=GREY)
             status_bar(frame, fps,
-                       f"screen {mouse.width}x{mouse.height}   space arm   d debug")
+                       f"space {'let go' if armed else 'take control'}   d debug")
 
             rendered += 1
             if args.selftest:
